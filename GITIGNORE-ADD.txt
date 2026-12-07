@@ -1,0 +1,12 @@
+# Add these patterns to the existing root .gitignore (do not overwrite it)
+.secrets/
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+privateKey-*.pem
+cert.pem
+__pycache__/
+*.pyc
+.venv/
