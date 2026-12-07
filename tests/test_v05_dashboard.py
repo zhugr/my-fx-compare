@@ -14,8 +14,8 @@ from sandbox_fx_validation import Check, check_offline
 
 class DashboardTests(unittest.TestCase):
     def test_webroot_guard(self):
-        self.assertFalse(app.outside_common_webroots(Path('XAMPP/htdocs/project/my-fx-compare')))
-        self.assertTrue(app.outside_common_webroots(Path('Projects/my-fx-compare')))
+        self.assertFalse(app.outside_common_webroots(Path.home() / 'XAMPP/htdocs/project/my-fx-compare'))
+        self.assertTrue(app.outside_common_webroots(Path.home() / 'Projects/my-fx-compare'))
 
     def test_valid_mastercard_request(self):
         p,r=app.make_request({'provider':'mastercard','source':'JPY','target':'MYR','amount':'1000.00','date':'2020-01-02'})

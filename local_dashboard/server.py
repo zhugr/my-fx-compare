@@ -148,7 +148,7 @@ class DashboardServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'MYFXLocal/0.5'
+    server_version = 'MYFXLocal/0.5.1'
     sys_version = ''
     def setup(self):
         super().setup()
@@ -158,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
         # No request headers, URLs, payloads or provider credentials in logs.
         pass
 
-    def reply(self, code, data, mime='application/json; charset=utf-8'):
+    def reply(self, code, data, mime='application/json; charset=utf-8', *, comparison=False):
         raw = json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf-8') if mime.startswith('application/json') else data
         self.send_response(code)
         self.send_header('Content-Type', mime)
@@ -167,7 +167,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        if comparison:
+            policy = policy.replace("connect-src 'self'", "connect-src 'self' https://api.frankfurter.dev") + "; img-src 'self'; style-src-attr 'unsafe-inline'"
+        self.send_header('Content-Security-Policy', policy)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -182,16 +185,45 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed(): return
-        routes = {'/':('dashboard.html','text/html; charset=utf-8'),
-                  '/assets/dashboard.css':('dashboard.css','text/css; charset=utf-8'),
-                  '/assets/dashboard.js':('dashboard.js','text/javascript; charset=utf-8')}
+        # Explicit allowlist only: no generic repository file serving.
+        routes = {
+            '/': (ROOT / 'index.html', 'text/html; charset=utf-8'),
+            '/index.html': (ROOT / 'index.html', 'text/html; charset=utf-8'),
+            '/app.js': (ROOT / 'app.js', 'text/javascript; charset=utf-8'),
+            '/style.css': (ROOT / 'style.css', 'text/css; charset=utf-8'),
+            '/favicon.svg': (ROOT / 'favicon.svg', 'image/svg+xml'),
+            '/docs/data-sources.md': (ROOT / 'docs/data-sources.md', 'text/plain; charset=utf-8'),
+            '/api-management': (ASSETS / 'dashboard.html', 'text/html; charset=utf-8'),
+            '/assets/dashboard.css': (ASSETS / 'dashboard.css', 'text/css; charset=utf-8'),
+            '/assets/dashboard.js': (ASSETS / 'dashboard.js', 'text/javascript; charset=utf-8'),
+            '/assets/compare-local.js': (ASSETS / 'compare-local.js', 'text/javascript; charset=utf-8'),
+            '/assets/compare-local.css': (ASSETS / 'compare-local.css', 'text/css; charset=utf-8'),
+        }
         if self.path not in routes:
             self.error(404,'NOT_FOUND','Route not available.')
             return
-        name, mime = routes[self.path]
-        raw = (ASSETS / name).read_bytes()
-        if self.path == '/': raw = raw.replace(b'__DASHBOARD_TOKEN__', self.server.token.encode('ascii'))
-        self.reply(200, raw, mime)
+        path, mime = routes[self.path]
+        # A symlink or junction must not turn an allowed asset into a secret.
+        if not path.is_file() or path.resolve() != path.absolute():
+            self.error(404,'NOT_FOUND','Route not available.')
+            return
+        raw = path.read_bytes()
+        comparison = self.path in ('/', '/index.html')
+        if comparison:
+            panel_path = ASSETS / 'compare-panel.html'
+            if not panel_path.is_file() or panel_path.resolve() != panel_path.absolute():
+                self.error(500,'INTERNAL','Local integration panel unavailable.')
+                return
+            panel = panel_path.read_bytes()
+            if any(raw.count(marker) != 1 for marker in (b'</head>', b'</body>', b'<section class="panel"><div class="top"><div><span class="eyebrow">03 / HISTORY')):
+                self.error(500,'INTERNAL','Original comparison template does not match integration markers.')
+                return
+            raw = raw.replace(b'</head>', b'<meta name="dashboard-token" content="__DASHBOARD_TOKEN__"><link rel="stylesheet" href="/assets/compare-local.css"></head>', 1)
+            raw = raw.replace(b'<section class="panel"><div class="top"><div><span class="eyebrow">03 / HISTORY', panel + b'<section class="panel"><div class="top"><div><span class="eyebrow">03 / HISTORY', 1)
+            raw = raw.replace(b'</body>', b'<script type="module" src="/assets/compare-local.js"></script></body>', 1)
+        if comparison or self.path == '/api-management':
+            raw = raw.replace(b'__DASHBOARD_TOKEN__', self.server.token.encode('ascii'))
+        self.reply(200, raw, mime, comparison=comparison)
 
     def do_POST(self):
         if not self.allowed(): return
@@ -245,7 +277,7 @@ def main():
         return 1
     try:
         with DashboardServer() as server:
-            print('MY FX Compare V0.5 | SANDBOX ONLY | Never publish test data')
+            print('MY FX Compare V0.5.1 | SANDBOX ONLY | Never publish test data')
             print('Open http://127.0.0.1:5050/ in your local browser. Ctrl+C to stop.')
             try: server.serve_forever()
             except KeyboardInterrupt: pass
