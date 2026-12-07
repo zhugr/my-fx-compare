@@ -26,3 +26,12 @@ Upload the files to the root of the `zhugr/my-fx-compare` repository, keeping `i
 The fee model is intentionally a simplified illustrative percentage: exchange mode returns `amount * rate * (1-fee/100)`; spending mode returns `amount / rate * (1+fee/100)` with rate defined as `1 source = rate target`. Actual wallet, card, and payment networks may charge differently. Negative, non-finite and 100%+ fees are excluded. Pair/date-scoped entries are saved to the device only, not synced. Website usage requires access to Frankfurter API; a CORS/network outage results in an unavailable message rather than a fabricated quote.
 
 See [`docs/data-sources.md`](docs/data-sources.md) for next-phase work.
+
+## V0.2 update — rate provenance and safer comparisons
+
+- Manual provider quotes now include an **Observed date** field; only observations that match the selected query date appear in rankings. Existing saved quotes will need their observed date supplied before ranking.
+- A stale/reference-effective-date warning shows when the reference API returns an earlier business-day observation.
+- Six provider rows include links to their official organization sites and a brief connection-status note. **None of these provider card rates is automatically fetched yet.**
+- Read the [V0.2 data-source feasibility findings](docs/data-sources.md) before enabling provider automation.
+
+For a static GitHub Pages setup, replace the contents of `index.html`, `app.js`, `style.css`, `README.md` and `docs/data-sources.md` with the V0.2 files, preserving the folder structure. The current JavaScript syntax check workflow remains compatible.
