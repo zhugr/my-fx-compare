@@ -4,3 +4,8 @@
 !.env.example
 *.p12
 *.pfx
+privateKey-*.pem
+cert.pem
+__pycache__/
+*.pyc
+.venv/
