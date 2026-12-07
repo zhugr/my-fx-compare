@@ -10,27 +10,15 @@ import json
 import os
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from decimal import Decimal
 from getpass import getpass
 from pathlib import Path
+from decimal import Decimal
 from typing import Callable
 
-from dotenv import load_dotenv
-
 from visa_mastercard_sandbox.models import FxRequest, FxError, FxBusinessError, FxSchemaError
-from visa_mastercard_sandbox.mastercard import parse_mastercard
+from visa_mastercard_sandbox.mastercard import parse_mastercard, load_mastercard_signing_key
+from visa_mastercard_sandbox.credentials import visa_credentials, mastercard_credentials
 from visa_mastercard_sandbox.visa import parse_visa, NUMERIC_CODES
-
-BASE = Path(__file__).resolve().parent
-ROOT = Path(__file__).resolve().parent
-
-load_dotenv(BASE / ".env")
-
-visa_username = os.getenv("VISA_SANDBOX_USERNAME")
-visa_password = os.getenv("VISA_SANDBOX_PASSWORD")
-
-mastercard_consumer_key = os.getenv("MASTERCARD_CONSUMER_KEY")
-mastercard_password = os.getenv("MASTERCARD_KEYSTORE_PASSWORD")
 
 # Deliberately small bounded test matrix. Visa has no verified historical date parameter.
 VISA_CASES = (("MYR", "JPY", "1000"), ("MYR", "USD", "100"), ("SGD", "MYR", "100"))
@@ -155,33 +143,22 @@ def check_offline() -> list[Check]:
 
 
 def load_credentials():
-    secrets = ROOT / '.secrets'
-    cert_dir = secrets / 'visa'
-    visa_keys = list(cert_dir.glob('privateKey-*.pem'))
-    if not (cert_dir/'cert.pem').is_file() or len(visa_keys)!=1:
-        raise FxError('Expected one local Visa cert.pem and privateKey-*.pem')
-    p12 = secrets/'mastercard'/'sbx_signing.p12'
-    if not p12.is_file():
-        raise FxError('Local Mastercard .p12 not found')
-    print('Credentials found locally. Do not paste credentials into chats or logs.')
-    visa_user = input('Visa Sandbox Username: ').strip()
-    visa_password = getpass('Visa Sandbox Password: ')
-    mc_key = input('Mastercard Sandbox Consumer Key: ').strip()
-    mc_password = getpass('Mastercard Keystore Password: ')
-    if not all((visa_user,visa_password,mc_key,mc_password)):
-        raise FxError('Missing credentials')
-    return (cert_dir/'cert.pem',visa_keys[0],visa_user,visa_password,p12,mc_key,mc_password)
+    """Use local .env; never prompt or print secrets."""
+    return visa_credentials(), mastercard_credentials()
 
 
 def check_live(include_history: bool) -> list[Check]:
     from visa_mastercard_sandbox.visa import visa_quote
     from visa_mastercard_sandbox.mastercard import mastercard_quote
-    creds = load_credentials()
-    cert,key,user,password,p12,consumer,keystore_password = creds
     results = []
     print('Live Sandbox request cap:', MAX_QUERIES)
 
-    for source,target,amount in VISA_CASES:
+    try:
+        cert,key,user,password = visa_credentials()
+    except FxError as exc:
+        results.append(Check('visa_credentials', 'FAIL', str(exc)))
+        cert = None
+    for source,target,amount in (VISA_CASES if cert is not None else ()):
         name=f'visa_{source}_{target}_{amount}'
         req=FxRequest(source,target,Decimal(amount))
         try:
@@ -196,11 +173,18 @@ def check_live(include_history: bool) -> list[Check]:
             results.append(Check(name,'FAIL','Unexpected exception (details suppressed)'))
 
     cases=MC_CASES+(MC_HISTORY if include_history else ())
+    try:
+        p12,consumer,keystore_password = mastercard_credentials()
+        signing_key = load_mastercard_signing_key(p12, keystore_password)
+    except FxError as exc:
+        results.append(Check('mastercard_credentials', 'FAIL', str(exc)))
+        results.extend(Check(f'mastercard_{a}_{b}_{v}_{d}', 'SKIP', 'Keystore initialization failed') for a,b,v,d in cases)
+        return results
     for source,target,amount,day in cases:
         name=f'mastercard_{source}_{target}_{amount}_{day}'
         req=FxRequest(source,target,Decimal(amount),day)
         try:
-            quote=mastercard_quote(req,p12,consumer,keystore_password)
+            quote=mastercard_quote(req,p12,consumer,keystore_password,signing_key=signing_key)
             validate_quote(quote,req,require_date=True)
             results.append(Check(name,'PASS','Sandbox FX parsed; date matches'))
         except FxBusinessError:
@@ -214,7 +198,7 @@ def check_live(include_history: bool) -> list[Check]:
 
 def main() -> int:
     parser=argparse.ArgumentParser(description='Local-only Mastercard/Visa Sandbox verification')
-    parser.add_argument('--live',action='store_true',help='Enable bounded API calls to the Sandbox; prompts locally for secrets')
+    parser.add_argument('--live',action='store_true',help='Enable bounded Sandbox API calls using local .env (no prompts)')
     parser.add_argument('--history',action='store_true',help='Also try one experimental Mastercard historical date (requires --live)')
     args=parser.parse_args()
     if args.history and not args.live:

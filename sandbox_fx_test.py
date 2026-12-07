@@ -1,12 +1,9 @@
 """Interactive local-only Sandbox runner. Do not copy this under a public static directory."""
 import argparse
 from decimal import Decimal, InvalidOperation
-from getpass import getpass
-from pathlib import Path
 from visa_mastercard_sandbox.models import FxRequest, FxError
+from visa_mastercard_sandbox.credentials import visa_credentials, mastercard_credentials
 
-ROOT = Path(__file__).resolve().parent
-SECRETS = ROOT / '.secrets'
 
 def main():
     parser = argparse.ArgumentParser(description='Local Visa/Mastercard Sandbox FX test. Not live rates.')
@@ -25,17 +22,12 @@ def main():
     try:
         if args.provider == 'visa':
             from visa_mastercard_sandbox.visa import visa_quote
-            visa_dir = SECRETS / 'visa'
-            keys = list(visa_dir.glob('privateKey-*.pem'))
-            if len(keys) != 1:
-                raise FxError('Expected exactly one Visa privateKey-*.pem file')
-            quote = visa_quote(req, visa_dir / 'cert.pem', keys[0],
-                               input('Visa Sandbox Username: ').strip(), getpass('Visa Sandbox Password: '))
+            cert, key, username, password = visa_credentials()
+            quote = visa_quote(req, cert, key, username, password)
         else:
             from visa_mastercard_sandbox.mastercard import mastercard_quote
-            quote = mastercard_quote(req, SECRETS / 'mastercard' / 'sbx_signing.p12',
-                                      input('Mastercard Consumer Key: ').strip(),
-                                      getpass('Mastercard Keystore Password: '))
+            p12, consumer_key, password = mastercard_credentials()
+            quote = mastercard_quote(req, p12, consumer_key, password)
         print('Status: VALID SANDBOX RESPONSE')
         for key, val in quote.summary().items():
             print(f'{key}: {val}')

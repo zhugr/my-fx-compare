@@ -34,21 +34,31 @@ def parse_mastercard(data: object, req: FxRequest) -> FxQuote:
     )
 
 
+def load_mastercard_signing_key(p12: Path, password: str):
+    """Open the .p12 once per validation run, before any API requests."""
+    if not p12.is_file():
+        raise FxError("Mastercard signing .p12 file not found")
+    if not password:
+        raise FxError("Mastercard keystore password required")
+    import oauth1.authenticationutils as authenticationutils
+    try:
+        return authenticationutils.load_signing_key(str(p12), password)
+    except Exception:
+        raise FxError("Mastercard keystore could not be opened; check local path/password") from None
+
+
 def mastercard_quote(req: FxRequest, p12: Path, consumer_key: str, key_password: str,
-                     timeout: int = 30, session=None) -> FxQuote:
+                     timeout: int = 30, session=None, signing_key=None) -> FxQuote:
     if not req.requested_date:
         raise FxError("Mastercard Enhanced query needs explicit date")
     if not p12.is_file():
         raise FxError("Mastercard signing .p12 file not found")
     if not consumer_key or not key_password:
         raise FxError("Mastercard consumer key and keystore password required")
-    # Load official package lazily so parsing/tests run without private keys.
+    # Caller may reuse the same signing key across bounded API calls.
     from oauth1.oauth import OAuth
-    import oauth1.authenticationutils as authenticationutils
-    try:
-        signing_key = authenticationutils.load_signing_key(str(p12), key_password)
-    except Exception:
-        raise FxError("Mastercard keystore could not be opened") from None
+    if signing_key is None:
+        signing_key = load_mastercard_signing_key(p12, key_password)
     params = {
         "rate_date": req.requested_date,
         "trans_curr": req.source,
