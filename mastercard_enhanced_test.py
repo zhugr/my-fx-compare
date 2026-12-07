@@ -18,8 +18,8 @@ API_BASE = (
 if not KEY_FILE.is_file():
     raise SystemExit("Signing key not found.")
 
-consumer_key = input("Mastercard Consumer Key: ").strip()
-password = getpass("Mastercard Keystore Password: ")
+consumer_key = os.getenv("MASTERCARD_CONSUMER_KEY")
+password = os.getenv("MASTERCARD_KEYSTORE_PASSWORD")
 
 signing_key = authenticationutils.load_signing_key(
     str(KEY_FILE), password

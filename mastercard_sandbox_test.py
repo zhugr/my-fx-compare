@@ -27,8 +27,8 @@ if not KEY_FILE.is_file():
 
 print("Mastercard Signing Key: FOUND")
 
-consumer_key = input("Mastercard Consumer Key: ").strip()
-key_password = getpass("Mastercard Keystore Password: ")
+consumer_key = os.getenv("MASTERCARD_CONSUMER_KEY")
+key_password = os.getenv("MASTERCARD_KEYSTORE_PASSWORD")
 
 if not consumer_key or not key_password:
     raise SystemExit("Credentials cannot be empty.")

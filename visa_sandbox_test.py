@@ -30,8 +30,8 @@ print("Visa Sandbox Private Key: FOUND")
 # 2. Visa Sandbox Authentication
 # ==========================================
 
-username = input("Visa Sandbox Username: ").strip()
-password = getpass("Visa Sandbox Password: ")
+username = os.getenv("VISA_SANDBOX_USERNAME")
+password = os.getenv("VISA_SANDBOX_PASSWORD")
 
 # ==========================================
 # 3. Visa Foreign Exchange Rates API
