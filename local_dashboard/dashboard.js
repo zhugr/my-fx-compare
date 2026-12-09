@@ -24,3 +24,5 @@ $('language').addEventListener('change',language);$('theme').addEventListener('c
 $('query-form').addEventListener('submit',e=>{e.preventDefault();$('quote').replaceChildren();const data={provider:$('provider').value,source:$('source').value,target:$('target').value,amount:$('amount').value,date:$('provider').value==='visa'?null:$('date').value};run(async()=>renderQuote(await post('/api/query',data)));});
 for(const [id,mode] of [['offline','offline'],['batch','sandbox'],['history','history']])$(id).addEventListener('click',()=>{if(mode!=='offline'&&!window.confirm('Run Sandbox API requests (test data only)? / 确认执行 Sandbox 请求？'))return;$('report').replaceChildren();run(async()=>renderReport(await post('/api/validate',{mode})));});
 fillCurrencies();dateMode();run(refresh);
+
+$('wiseBatch').addEventListener('click',()=>{if(!window.confirm('Run seven Wise Sandbox preview requests?'))return;run(async()=>{const r=await post('/api/wise-validation',{confirm:true});const n=$('wiseReport');n.replaceChildren();add(n,'strong',r.complete_pass?'PASS — 7/7':'INCOMPLETE / NOT PASS');for(const item of r.checks)add(n,'p',`${item.status} · ${item.name}`);});});

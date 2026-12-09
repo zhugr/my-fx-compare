@@ -14,6 +14,7 @@ from pathlib import Path
 from visa_mastercard_sandbox import credentials, mastercard, visa
 from visa_mastercard_sandbox.models import FxRequest, FxError, FxBusinessError, FxSchemaError, FxTransportError
 from sandbox_fx_validation import check_offline, check_live, validate_quote
+from local_dashboard.auto_quotes import Engine, AutoInput
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = Path(__file__).resolve().parent
@@ -143,12 +144,13 @@ class DashboardServer(ThreadingHTTPServer):
         super().__init__(address, Handler)
         self.token = secrets.token_hex(32)
         self.operation_lock = threading.Lock()
+        self.auto_engine = Engine()
         self.authority = f'{HOST}:{self.server_port}'
         self.origin = f'http://{self.authority}'
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'MYFXLocal/0.5.1'
+    server_version = 'MYFXLocal/0.6-B3'
     sys_version = ''
     def setup(self):
         super().setup()
@@ -196,6 +198,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api-management': (ASSETS / 'dashboard.html', 'text/html; charset=utf-8'),
             '/assets/dashboard.css': (ASSETS / 'dashboard.css', 'text/css; charset=utf-8'),
             '/assets/dashboard.js': (ASSETS / 'dashboard.js', 'text/javascript; charset=utf-8'),
+            '/assets/auto-quotes.js': (ASSETS / 'auto-quotes.js', 'text/javascript; charset=utf-8'),
             '/assets/compare-local.js': (ASSETS / 'compare-local.js', 'text/javascript; charset=utf-8'),
             '/assets/compare-local.css': (ASSETS / 'compare-local.css', 'text/css; charset=utf-8'),
         }
@@ -220,7 +223,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raw = raw.replace(b'</head>', b'<meta name="dashboard-token" content="__DASHBOARD_TOKEN__"><link rel="stylesheet" href="/assets/compare-local.css"></head>', 1)
             raw = raw.replace(b'<section class="panel"><div class="top"><div><span class="eyebrow">03 / HISTORY', panel + b'<section class="panel"><div class="top"><div><span class="eyebrow">03 / HISTORY', 1)
-            raw = raw.replace(b'</body>', b'<script type="module" src="/assets/compare-local.js"></script></body>', 1)
+            raw = raw.replace(b'</body>', b'<script type="module" src="/assets/compare-local.js"></script><script type="module" src="/assets/auto-quotes.js"></script></body>', 1)
         if comparison or self.path == '/api-management':
             raw = raw.replace(b'__DASHBOARD_TOKEN__', self.server.token.encode('ascii'))
         self.reply(200, raw, mime, comparison=comparison)
@@ -231,7 +234,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_all('Origin') != [self.server.origin] or not hmac.compare_digest(supplied.encode('utf-8'), self.server.token.encode('ascii')):
             self.error(403,'SECURITY','Invalid origin or session token.')
             return
-        if self.path not in ('/api/status','/api/query','/api/validate'):
+        if self.path not in ('/api/status','/api/query','/api/validate','/api/auto-quotes','/api/wise-validation'):
             self.error(404,'NOT_FOUND','Route not available.')
             return
         if self.headers.get('Transfer-Encoding') or self.headers.get_content_type() != 'application/json':
@@ -254,9 +257,16 @@ class Handler(BaseHTTPRequestHandler):
                 if data: raise InputError('Unexpected status fields.')
                 result = status()
             elif self.path == '/api/query': result = query(data)
+            elif self.path == '/api/auto-quotes': result = self.server.auto_engine.run(data, query, assert_safe_location)
+            elif self.path == '/api/wise-validation':
+                if data != {'confirm':True}: raise InputError('Explicit confirmation required.')
+                assert_safe_location()
+                from wise_sandbox_validation import run
+                rows = run()
+                result = {'checks':[{'name':label,'status':state} for state,label,_ in rows], 'complete_pass':len(rows)==7 and all(r[0]=='PASS' for r in rows)}
             else: result = validation(data)
             self.reply(200, {'ok':True,'environment':'sandbox','publishable':False,'result':result})
-        except InputError as exc: self.error(400,'INPUT',str(exc))
+        except (InputError, AutoInput) as exc: self.error(400,'INPUT',str(exc))
         except CredentialError as exc: self.error(422,'CREDENTIAL',str(exc))
         except FxBusinessError: self.error(422,'PROVIDER','Sandbox provider rejected the request or selected date.')
         except FxTransportError: self.error(502,'NETWORK','Sandbox connection, TLS or HTTP request failed. Check local CLI.')
@@ -277,7 +287,7 @@ def main():
         return 1
     try:
         with DashboardServer() as server:
-            print('MY FX Compare V0.5.1 | SANDBOX ONLY | Never publish test data')
+            print('MY FX Compare V0.6-B3 | SANDBOX ONLY | Never publish test data')
             print('Open http://127.0.0.1:5050/ in your local browser. Ctrl+C to stop.')
             try: server.serve_forever()
             except KeyboardInterrupt: pass
