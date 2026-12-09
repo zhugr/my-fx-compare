@@ -85,8 +85,16 @@ class Engine:
                 row.update(status='SANDBOX',quote=quote)
             except ReviewError:
                 row.update(status='REVIEW',reason='Quote expiry or fee calculation requires review.')
-            except (FxBusinessError,FxTransportError):
-                row.update(status='BLOCKED',reason='Provider rejected request or connection failed.')
+            except FxBusinessError:
+                row.update(status='BLOCKED', error_code='PROVIDER_REJECTED',reason='Provider rejected this pair, product or date. No fallback rate used.')
+                if provider=='mastercard':
+                    row['diagnostic_date']='2026-12-04'
+            except FxTransportError as exc:
+                # Only classify known safe HTTP status codes; never expose raw error text.
+                match=re.search(r'HTTP (401|403|429)\b',str(exc))
+                code=match.group(1) if match else None
+                reason={'401':'Authentication rejected (HTTP 401).','403':'Access denied (HTTP 403).','429':'Provider request limit (HTTP 429).'}.get(code,'Network, TLS or HTTP request failed.')
+                row.update(status='BLOCKED',error_code={'401':'AUTH','403':'ACCESS','429':'PROVIDER_LIMIT'}.get(code,'NETWORK'),reason=reason)
             except Exception:
                 row.update(status='ERROR',reason='Local configuration or response validation failed.')
         result=dict(context=context,rows=rows,environment='sandbox',publishable=False,rankable=False,cached=False)
