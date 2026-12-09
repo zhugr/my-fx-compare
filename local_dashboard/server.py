@@ -15,6 +15,7 @@ from visa_mastercard_sandbox import credentials, mastercard, visa
 from visa_mastercard_sandbox.models import FxRequest, FxError, FxBusinessError, FxSchemaError, FxTransportError
 from sandbox_fx_validation import check_offline, check_live, validate_quote
 from local_dashboard.auto_quotes import Engine, AutoInput
+from local_dashboard.provider_registry import Gateway, PolicyDenied, BudgetDenied, RegistryInput
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = Path(__file__).resolve().parent
@@ -144,13 +145,14 @@ class DashboardServer(ThreadingHTTPServer):
         super().__init__(address, Handler)
         self.token = secrets.token_hex(32)
         self.operation_lock = threading.Lock()
-        self.auto_engine = Engine()
+        self.gateway = Gateway()
+        self.auto_engine = Engine(gateway=self.gateway)
         self.authority = f'{HOST}:{self.server_port}'
         self.origin = f'http://{self.authority}'
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'MYFXLocal/0.6-B3'
+    server_version = 'MYFXLocal/0.6-CD'
     sys_version = ''
     def setup(self):
         super().setup()
@@ -234,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_all('Origin') != [self.server.origin] or not hmac.compare_digest(supplied.encode('utf-8'), self.server.token.encode('ascii')):
             self.error(403,'SECURITY','Invalid origin or session token.')
             return
-        if self.path not in ('/api/status','/api/query','/api/validate','/api/auto-quotes','/api/wise-validation'):
+        if self.path not in ('/api/status','/api/query','/api/validate','/api/auto-quotes','/api/wise-validation','/api/provider-registry','/api/provider-settings'):
             self.error(404,'NOT_FOUND','Route not available.')
             return
         if self.headers.get('Transfer-Encoding') or self.headers.get_content_type() != 'application/json':
@@ -256,17 +258,37 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/status':
                 if data: raise InputError('Unexpected status fields.')
                 result = status()
-            elif self.path == '/api/query': result = query(data)
+            elif self.path == '/api/provider-registry':
+                if data: raise InputError('Unexpected registry fields.')
+                result = self.server.gateway.snapshot()
+            elif self.path == '/api/provider-settings':
+                result = self.server.gateway.configure(data)
+                self.server.auto_engine.cache.clear()
+            elif self.path == '/api/query':
+                # Invalid inputs remain subject to the original query validator.
+                provider = data.get('provider')
+                if isinstance(provider,str) and provider in ('visa','mastercard'):
+                    make_request(data)
+                    assert_safe_location()
+                    self.server.gateway.reserve({provider:1})
+                result = query(data)
             elif self.path == '/api/auto-quotes': result = self.server.auto_engine.run(data, query, assert_safe_location)
             elif self.path == '/api/wise-validation':
                 if data != {'confirm':True}: raise InputError('Explicit confirmation required.')
                 assert_safe_location()
-                from wise_sandbox_validation import run
+                from wise_sandbox_validation import run, MAX_QUERIES
+                self.server.gateway.reserve({'wise':MAX_QUERIES})
                 rows = run()
                 result = {'checks':[{'name':label,'status':state} for state,label,_ in rows], 'complete_pass':len(rows)==7 and all(r[0]=='PASS' for r in rows)}
-            else: result = validation(data)
+            else:
+                if set(data)=={'mode'} and data['mode'] in ('sandbox','history'):
+                    assert_safe_location()
+                    self.server.gateway.reserve({'visa':3,'mastercard':4 if data['mode']=='history' else 3})
+                result = validation(data)
             self.reply(200, {'ok':True,'environment':'sandbox','publishable':False,'result':result})
-        except (InputError, AutoInput) as exc: self.error(400,'INPUT',str(exc))
+        except (InputError, AutoInput, RegistryInput) as exc: self.error(400,'INPUT',str(exc))
+        except BudgetDenied as exc: self.error(429,'RATE_LIMIT',str(exc))
+        except PolicyDenied as exc: self.error(403,'POLICY',str(exc))
         except CredentialError as exc: self.error(422,'CREDENTIAL',str(exc))
         except FxBusinessError: self.error(422,'PROVIDER','Sandbox provider rejected the request or selected date.')
         except FxTransportError: self.error(502,'NETWORK','Sandbox connection, TLS or HTTP request failed. Check local CLI.')
@@ -287,7 +309,7 @@ def main():
         return 1
     try:
         with DashboardServer() as server:
-            print('MY FX Compare V0.6-B3 | SANDBOX ONLY | Never publish test data')
+            print('MY FX Compare V0.6-CD | SANDBOX ONLY | Never publish test data')
             print('Open http://127.0.0.1:5050/ in your local browser. Ctrl+C to stop.')
             try: server.serve_forever()
             except KeyboardInterrupt: pass

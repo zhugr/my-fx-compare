@@ -9,7 +9,9 @@ from visa_mastercard_sandbox.models import FxError, FxBusinessError, FxTransport
 from wise_sandbox import adapter
 from wise_sandbox_validation import verify, ReviewError
 
-PROVIDERS = ('youtrip','wise','mastercard','visa','tng','gxbank')
+from local_dashboard.provider_registry import PROVIDERS as REGISTRY, CONNECTED, PolicyDenied, BudgetDenied
+
+PROVIDERS = tuple(p.id for p in REGISTRY)
 MYT = timezone(timedelta(hours=8))
 TTL = 60
 MAX_CACHE = 32
@@ -20,8 +22,9 @@ class AutoInput(ValueError): pass
 
 class Engine:
     # Called only under the existing server operation lock.
-    def __init__(self, clock=time.monotonic, wall=lambda: datetime.now(timezone.utc)):
+    def __init__(self, clock=time.monotonic, wall=lambda: datetime.now(timezone.utc), gateway=None):
         self.clock, self.wall = clock, wall
+        self.gateway = gateway
         self.cache = OrderedDict()
         self.calls = []
 
@@ -45,7 +48,7 @@ class Engine:
         amount = format(Decimal(amount).normalize(),'f')
         # Source/target are conversion direction, already reversed by the UI for spending.
         context = dict(source=source,target=target,amount=amount,date=day,mode=mode)
-        key = (source,target,amount,day,mode)
+        key = (source,target,amount,day,mode,self.gateway.revision if self.gateway else 0)
         tick=self.clock()
         cached=self.cache.get(key)
         if not refresh and cached and tick<cached[0]:
@@ -57,8 +60,10 @@ class Engine:
         for provider in PROVIDERS:
             row=dict(provider=provider,status='UNAVAILABLE',publishable=False,rankable=False)
             rows.append(row)
-            if provider not in ('wise','mastercard','visa'):
+            if provider not in CONNECTED:
                 row['reason']='Provider not connected.'; continue
+            if self.gateway and not self.gateway.enabled(provider):
+                row.update(status='DISABLED',reason='Disabled in API Management.'); continue
             if source not in adapter.CURRENCIES or target not in adapter.CURRENCIES:
                 row['reason']='Currency pair not supported by local adapter.'; continue
             if provider=='wise' and mode!='exchange':
@@ -67,6 +72,13 @@ class Engine:
                 row['reason']='Historical date not supported by this API.'; continue
             if len(self.calls)>=MAX_CALLS_PER_MINUTE:
                 row.update(status='RATE_LIMIT',reason='Local Auto Quotes request budget reached; retry later.'); continue
+            if self.gateway:
+                try:
+                    self.gateway.reserve({provider:1})
+                except BudgetDenied:
+                    row.update(status='RATE_LIMIT',reason='Shared dashboard request budget reached; retry later.'); continue
+                except PolicyDenied:
+                    row.update(status='DISABLED',reason='Provider disabled by local policy.'); continue
             self.calls.append(self.clock())
             try:
                 if provider=='wise':
@@ -99,7 +111,7 @@ class Engine:
                 row.update(status='ERROR',reason='Local configuration or response validation failed.')
         result=dict(context=context,rows=rows,environment='sandbox',publishable=False,rankable=False,cached=False)
         # Cache only successful or permanently inapplicable batches. Failures stay visible.
-        if all(r['status'] in ('SANDBOX','UNAVAILABLE') for r in rows):
+        if all(r['status'] in ('SANDBOX','UNAVAILABLE','DISABLED') for r in rows):
             ttl=TTL
             for r in rows:
                 if r.get('quote',{}).get('expires_at'):
