@@ -1,1 +1,27 @@
-<section class="panel local-sandbox" id="localSandbox"><div class="top"><div><span class="eyebrow">LOCAL / SANDBOX ONLY</span><h2 id="localTitle">Sandbox API testing</h2></div><a href="/api-management" id="localManage">API Management ↗</a></div><p class="muted" id="localNotice">Test data only. Not real card rates. Never added to manual quotes, rankings or history.</p><div class="actions auto-tabs"><button type="button" id="autoTab" aria-pressed="true">Auto Quotes</button><button type="button" id="manualTab" aria-pressed="false">Manual Quotes</button></div><div id="autoContent"><p id="autoContext" aria-live="polite"></p><div class="actions"><button id="autoRefresh" type="button">Refresh All</button><label><input id="autoEnabled" type="checkbox" checked> <span id="autoEnabledLabel">Auto refresh</span></label></div><p id="autoFeedback" role="status"></p><div id="autoRows" aria-live="polite"></div></div><details id="individualTests"><summary>Individual Sandbox diagnostics</summary><p id="localContext" aria-live="polite"></p><div class="actions"><button id="localVisa" type="button">Test Visa FX PUSH</button><button id="localMC" type="button">Test Mastercard Enhanced</button></div><div id="localResult" role="status" aria-live="polite"></div></details></section>
+<section class="panel local-sandbox" id="localSandbox"><div class="top"><div><span class="eyebrow">LOCAL / SANDBOX ONLY</span><h2 id="localTitle">Sandbox API testing</h2></div><a href="/api-management" id="localManage">API Management ↗</a></div><p class="muted" id="localNotice">Test data only. Not real card rates. Never added to manual quotes, rankings or history.</p><div class="actions auto-tabs"><button type="button" id="autoTab" aria-pressed="true">Auto Quotes</button><button type="button" id="manualTab" aria-pressed="false">Manual Quotes</button></div><div id="autoContent"><p id="autoContext" aria-live="polite"></p><div class="actions"><button id="autoRefresh" type="button">Refresh All</button><label><input id="autoEnabled" type="checkbox" checked> <span id="autoEnabledLabel">Auto refresh</span></label></div><p id="autoFeedback" role="status"></p><div id="autoRows" aria-live="polite"></div>
+<details id="providerHistory" hidden>
+  <summary data-history="title">Provider history</summary>
+  <p class="muted" data-history="help">Compare actual observations with the converter's date, currencies and amount.</p>
+  <p id="historyContext"></p>
+  <div class="history-fields">
+    <label><span data-history="method">Payment method</span><select id="historyMethod"></select></label>
+    <label><span data-history="evidence">Observation source</span><select id="historyEvidence"></select></label>
+  </div>
+  <button type="button" id="historyLoad" data-history="load">Compare saved observations</button>
+  <details>
+    <summary data-history="add">Record an observation</summary>
+    <form id="historyForm">
+      <div class="history-fields">
+        <label><span data-history="product">Product</span><select id="historyProduct"></select></label>
+        <label><span id="historyObservedLabel"></span><input id="historyObserved" type="number" inputmode="decimal" min="0.000001" max="999999999" step="0.000001" required></label>
+        <label><span id="historyFeeLabel"></span><input id="historyFee" type="number" inputmode="decimal" min="0" max="999999999" step="0.000001"></label>
+      </div>
+      <p class="muted" id="historyFeeHelp"></p>
+      <label class="history-confirm"><input id="historyConfirm" type="checkbox" required><span data-history="confirm">I observed these amounts in the provider app or on a settled transaction.</span></label>
+      <button type="submit" id="historySave" data-history="save">Save locally</button>
+    </form>
+  </details>
+  <p id="providerHistoryFeedback" role="status"></p>
+  <ul id="providerHistoryRows"></ul>
+</details>
+</div><details id="individualTests"><summary>Individual Sandbox diagnostics</summary><p id="localContext" aria-live="polite"></p><div class="actions"><button id="localVisa" type="button">Test Visa FX PUSH</button><button id="localMC" type="button">Test Mastercard Enhanced</button></div><div id="localResult" role="status" aria-live="polite"></div></details></section>

@@ -1,4 +1,8 @@
-# Data source status — 2026-12-07
+# Public Beta data sources
+
+The public site offers reference rates and manually entered provider quotes. Automatic provider quotes are unavailable. Frankfurter supplies the reference rates for the converter and chart, subject to the [Frankfurter terms and underlying data sources](https://frankfurter.dev/license/). Use the effective date shown beside the rate. Provider links are available from the Manual Quotes table.
+
+## Initial data source review — 2026-12-07
 
 | Source | v0.1 status | Important condition |
 |---|---|---|

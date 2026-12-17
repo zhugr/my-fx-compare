@@ -4,9 +4,10 @@ import hmac
 import json
 import re
 import secrets
+import socket
 import threading
-from dataclasses import asdict
-from datetime import date
+from time import monotonic
+from datetime import date, datetime
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,7 +15,8 @@ from pathlib import Path
 from visa_mastercard_sandbox import credentials, mastercard, visa
 from visa_mastercard_sandbox.models import FxRequest, FxError, FxBusinessError, FxSchemaError, FxTransportError
 from sandbox_fx_validation import check_offline, check_live, validate_quote
-from local_dashboard.auto_quotes import Engine, AutoInput
+from local_dashboard.auto_quotes import Engine, AutoInput, MYT
+from local_dashboard.provider_history import History, HistoryInput
 from local_dashboard.provider_registry import Gateway, PolicyDenied, BudgetDenied, RegistryInput
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +56,15 @@ class CredentialError(Exception):
     pass
 
 
+def unique_json_object(pairs):
+    data = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError('Duplicate JSON member.')
+        data[key] = value
+    return data
+
+
 def make_request(data):
     if not isinstance(data, dict) or set(data) - {'provider', 'source', 'target', 'amount', 'date'}:
         raise InputError('Invalid query fields.')
@@ -73,7 +84,7 @@ def make_request(data):
         if not isinstance(day, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
             raise InputError('Mastercard requires an explicit YYYY-MM-DD date.')
         try:
-            if date.fromisoformat(day) > date.today():
+            if date.fromisoformat(day) > datetime.now(MYT).date():
                 raise InputError('Choose a date no later than today.')
         except ValueError:
             raise InputError('Choose a valid, non-future date.') from None
@@ -139,7 +150,7 @@ def validation(data):
 
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
-    def __init__(self, address=(HOST, PORT)):
+    def __init__(self, address=(HOST, PORT), *, history_path=ROOT / '.fx-data' / 'provider-history.sqlite3'):
         if address[0] != HOST:
             raise ValueError('Loopback IPv4 only.')
         super().__init__(address, Handler)
@@ -147,12 +158,13 @@ class DashboardServer(ThreadingHTTPServer):
         self.operation_lock = threading.Lock()
         self.gateway = Gateway()
         self.auto_engine = Engine(gateway=self.gateway)
+        self.history = History(history_path)
         self.authority = f'{HOST}:{self.server_port}'
         self.origin = f'http://{self.authority}'
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'MYFXLocal/0.6-CD'
+    server_version = 'MYFXLocal/0.9'
     sys_version = ''
     def setup(self):
         super().setup()
@@ -181,6 +193,29 @@ class Handler(BaseHTTPRequestHandler):
     def error(self, code, category, message):
         self.reply(code, {'ok':False,'category':category,'message':message,'environment':'sandbox','publishable':False})
 
+    def discard_rejected_body(self):
+        # Finish the response before discarding bounded bytes on this closing connection.
+        # Closing with unread request bytes can reset the connection on Windows.
+        lengths = self.headers.get_all('Content-Length', [])
+        if len(lengths) != 1 or not re.fullmatch(r'[0-9]{1,5}', lengths[0]):
+            return
+        size = int(lengths[0])
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            deadline = monotonic() + 0.25
+            remaining = min(size, MAX_BODY)
+            while remaining:
+                wait = deadline - monotonic()
+                if wait <= 0:
+                    break
+                self.connection.settimeout(wait)
+                chunk = self.rfile.read1(remaining)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+
     def allowed(self):
         if self.client_address[0] != HOST or self.headers.get_all('Host') != [self.server.authority]:
             self.error(403,'SECURITY','Local origin only.')
@@ -201,6 +236,7 @@ class Handler(BaseHTTPRequestHandler):
             '/assets/dashboard.css': (ASSETS / 'dashboard.css', 'text/css; charset=utf-8'),
             '/assets/dashboard.js': (ASSETS / 'dashboard.js', 'text/javascript; charset=utf-8'),
             '/assets/auto-quotes.js': (ASSETS / 'auto-quotes.js', 'text/javascript; charset=utf-8'),
+            '/assets/provider-history.js': (ASSETS / 'provider-history.js', 'text/javascript; charset=utf-8'),
             '/assets/compare-local.js': (ASSETS / 'compare-local.js', 'text/javascript; charset=utf-8'),
             '/assets/compare-local.css': (ASSETS / 'compare-local.css', 'text/css; charset=utf-8'),
         }
@@ -225,33 +261,56 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raw = raw.replace(b'</head>', b'<meta name="dashboard-token" content="__DASHBOARD_TOKEN__"><link rel="stylesheet" href="/assets/compare-local.css"></head>', 1)
             raw = raw.replace(b'<section class="panel"><div class="top"><div><span class="eyebrow">03 / HISTORY', panel + b'<section class="panel"><div class="top"><div><span class="eyebrow">03 / HISTORY', 1)
-            raw = raw.replace(b'</body>', b'<script type="module" src="/assets/compare-local.js"></script><script type="module" src="/assets/auto-quotes.js"></script></body>', 1)
+            raw = raw.replace(b'</body>', b'<script type="module" src="/assets/compare-local.js"></script><script type="module" src="/assets/auto-quotes.js"></script><script type="module" src="/assets/provider-history.js"></script></body>', 1)
         if comparison or self.path == '/api-management':
             raw = raw.replace(b'__DASHBOARD_TOKEN__', self.server.token.encode('ascii'))
         self.reply(200, raw, mime, comparison=comparison)
 
     def do_POST(self):
-        if not self.allowed(): return
-        supplied = self.headers.get('X-Dashboard-Token','')
-        if self.headers.get_all('Origin') != [self.server.origin] or not hmac.compare_digest(supplied.encode('utf-8'), self.server.token.encode('ascii')):
+        if not self.allowed():
+            self.discard_rejected_body()
+            return
+        tokens = self.headers.get_all('X-Dashboard-Token', [])
+        if (self.headers.get_all('Origin') != [self.server.origin] or len(tokens) != 1
+                or not hmac.compare_digest(tokens[0].encode('utf-8'), self.server.token.encode('ascii'))):
             self.error(403,'SECURITY','Invalid origin or session token.')
+            self.discard_rejected_body()
             return
-        if self.path not in ('/api/status','/api/query','/api/validate','/api/auto-quotes','/api/wise-validation','/api/provider-registry','/api/provider-settings'):
+        history_routes = ('/api/provider-history', '/api/provider-history/save')
+        if self.path not in ('/api/status','/api/query','/api/validate','/api/auto-quotes','/api/wise-validation','/api/provider-registry','/api/provider-settings', *history_routes):
             self.error(404,'NOT_FOUND','Route not available.')
+            self.discard_rejected_body()
             return
-        if self.headers.get('Transfer-Encoding') or self.headers.get_content_type() != 'application/json':
+        if (self.headers.get_all('Transfer-Encoding') is not None
+                or len(self.headers.get_all('Content-Type', [])) != 1
+                or self.headers.get_content_type() != 'application/json'):
             self.error(415,'INPUT','JSON requests only.')
+            self.discard_rejected_body()
             return
         try:
             lengths = self.headers.get_all('Content-Length')
             if not lengths or len(lengths) != 1 or not re.fullmatch(r'[0-9]{1,5}', lengths[0]): raise ValueError()
             size = int(lengths[0])
             if not 0 < size <= MAX_BODY:
-                self.error(413,'INPUT','Request too large or empty.'); return
-            data = json.loads(self.rfile.read(size))
+                self.error(413,'INPUT','Request too large or empty.')
+                self.discard_rejected_body()
+                return
+            body = self.rfile.read(size)
+            if len(body) != size:
+                raise ValueError()
+            data = json.loads(body, object_pairs_hook=unique_json_object)
             if not isinstance(data,dict): raise ValueError()
-        except (ValueError, UnicodeError, TimeoutError):
+        except (ValueError, UnicodeError, TimeoutError, RecursionError):
             self.error(400,'INPUT','Invalid JSON request.'); return
+        if self.path in history_routes:
+            try:
+                result = self.server.history.run(data, save=self.path.endswith('/save'))
+                self.reply(200, {'ok': True, 'environment': 'local_history', 'publishable': False, 'result': result})
+            except HistoryInput as exc:
+                self.error(400, 'INPUT', str(exc))
+            except Exception:
+                self.error(500, 'INTERNAL', 'Local provider history is unavailable.')
+            return
         if not self.server.operation_lock.acquire(blocking=False):
             self.error(409,'BUSY','Another dashboard operation is running.'); return
         try:
@@ -274,7 +333,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = query(data)
             elif self.path == '/api/auto-quotes': result = self.server.auto_engine.run(data, query, assert_safe_location)
             elif self.path == '/api/wise-validation':
-                if data != {'confirm':True}: raise InputError('Explicit confirmation required.')
+                if set(data) != {'confirm'} or data['confirm'] is not True:
+                    raise InputError('Explicit confirmation required.')
                 assert_safe_location()
                 from wise_sandbox_validation import run, MAX_QUERIES
                 self.server.gateway.reserve({'wise':MAX_QUERIES})
@@ -309,7 +369,7 @@ def main():
         return 1
     try:
         with DashboardServer() as server:
-            print('MY FX Compare V0.6-CD | SANDBOX ONLY | Never publish test data')
+            print('MY FX Compare | Local Dashboard | Provider API requests are Sandbox-only')
             print('Open http://127.0.0.1:5050/ in your local browser. Ctrl+C to stop.')
             try: server.serve_forever()
             except KeyboardInterrupt: pass
