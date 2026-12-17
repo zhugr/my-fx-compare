@@ -20,7 +20,10 @@ The three issuer policy rows show dated fee disclosures and source links. Sandbo
 
 ## Checks and public artifact
 
+Install the local and backend test dependencies before running the full suite.
+
 ```powershell
+python -m pip install -r requirements.txt -r production_backend/requirements.txt httpx==0.28.1
 python -m unittest discover -s tests -v
 node tests/v02-smoke.cjs
 $outputPath = Join-Path $env:TEMP ('my-fx-pages-' + [guid]::NewGuid())
@@ -29,3 +32,5 @@ python scripts/build_pages.py --output $outputPath --verify-only
 ```
 
 The [public website](https://zhugr.github.io/my-fx-compare/) uses the [GitHub Actions Pages workflow](.github/workflows/pages.yml) and its six-file allowlist. Serve that artifact for a local preview of the public site. Keep local database files, credentials, Dashboard code and provider responses outside public web roots. Consult [AGENTS.md](AGENTS.md) for the repository workflow.
+
+The Beta candidate keeps the reference and manual tools available while automatic provider quotes await authorization. The separate Cloud Run backend defaults to inactive. See the [Beta readiness report](docs/v1.0-beta-preparation.md) and [deployment and rollback procedure](docs/cloud-run-beta.md).

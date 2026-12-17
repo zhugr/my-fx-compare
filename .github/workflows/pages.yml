@@ -1,8 +1,11 @@
 name: Public Pages allowlist
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full SHA of the approved main commit
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -13,8 +16,13 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - name: Require the approved commit
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: test "$GITHUB_EVENT_NAME" = workflow_dispatch && test "$RELEASE_SHA" = "$GITHUB_SHA"
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
