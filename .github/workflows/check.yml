@@ -28,8 +28,8 @@ jobs:
         run: docker build -t my-fx-compare-backend:ci production_backend
       - name: Smoke test the container without external networking
         run: |
-          container=$(docker run -d --rm --network none +            -e FX_ALLOWED_ORIGINS=https://zhugr.github.io my-fx-compare-backend:ci)
-          trap 'docker stop "$container" >/dev/null 2>&1 || true' EXIT
+          container=$(docker run -d --rm --network none -e FX_ALLOWED_ORIGINS=https://zhugr.github.io my-fx-compare-backend:ci)
+          trap 'docker logs "$container" 2>/dev/null || true; docker stop "$container" >/dev/null 2>&1 || true' EXIT
           docker exec -i "$container" python - <<'PY'
           import http.client
           import json
@@ -62,6 +62,8 @@ jobs:
           assert request('POST', '/v1/quotes', payload, headers | {'Origin': 'https://invalid.example'}) == (
               403, None, b'{"status":"origin_not_approved"}')
           PY
+          docker stop "$container"
+          trap - EXIT
       - run: python scripts/build_pages.py --output "$RUNNER_TEMP/public-site"
       - run: python scripts/build_pages.py --output "$RUNNER_TEMP/public-site" --verify-only
       - name: Check site files
