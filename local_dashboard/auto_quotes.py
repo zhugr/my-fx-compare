@@ -1,14 +1,16 @@
 """Bounded in-memory Sandbox quote orchestration. No manual quote writes or publishing."""
 from collections import OrderedDict
 from copy import deepcopy
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, timezone, timedelta, date, time as wall_time
 from decimal import Decimal
 import re
 import time
-from visa_mastercard_sandbox.models import FxError, FxBusinessError, FxTransportError
+from visa_mastercard_sandbox.models import FxBusinessError, FxTransportError
+from visa_mastercard_sandbox.visa import NUMERIC_CODES
 from wise_sandbox import adapter
 from wise_sandbox_validation import verify, ReviewError
 
+from local_dashboard.issuer_policies import issuer_policy
 from local_dashboard.provider_registry import PROVIDERS as REGISTRY, CONNECTED, PolicyDenied, BudgetDenied
 
 PROVIDERS = tuple(p.id for p in REGISTRY)
@@ -16,7 +18,6 @@ MYT = timezone(timedelta(hours=8))
 TTL = 60
 MAX_CACHE = 32
 MAX_CALLS_PER_MINUTE = 12
-MAX_CALLS_PER_BATCH = 3
 
 class AutoInput(ValueError): pass
 
@@ -48,10 +49,13 @@ class Engine:
         amount = format(Decimal(amount).normalize(),'f')
         # Source/target are conversion direction, already reversed by the UI for spending.
         context = dict(source=source,target=target,amount=amount,date=day,mode=mode)
-        key = (source,target,amount,day,mode,self.gateway.revision if self.gateway else 0)
+        key = (source,target,amount,day,mode,today,self.gateway.revision if self.gateway else 0)
         tick=self.clock()
         cached=self.cache.get(key)
-        if not refresh and cached and tick<cached[0]:
+        if not refresh and cached and tick<cached[0] and all(
+            now < datetime.fromisoformat(row['display_until'])
+            for row in cached[1]['rows'] if row['status'] == 'SANDBOX'
+        ):
             self.cache.move_to_end(key)
             return dict(deepcopy(cached[1]), cached=True)
         self.cache.pop(key, None)
@@ -61,10 +65,13 @@ class Engine:
             row=dict(provider=provider,status='UNAVAILABLE',publishable=False,rankable=False)
             rows.append(row)
             if provider not in CONNECTED:
-                row['reason']='Provider not connected.'; continue
+                row['reason']='Live issuer rate unavailable. Official fee policy shown separately.'
+                row['policy']=issuer_policy(provider,source,target,day,mode)
+                continue
             if self.gateway and not self.gateway.enabled(provider):
                 row.update(status='DISABLED',reason='Disabled in API Management.'); continue
-            if source not in adapter.CURRENCIES or target not in adapter.CURRENCIES:
+            supported = adapter.CURRENCIES if provider == 'wise' else NUMERIC_CODES
+            if source not in supported or target not in supported:
                 row['reason']='Currency pair not supported by local adapter.'; continue
             if provider=='wise' and mode!='exchange':
                 row['reason']='Wise transfer preview is not a card spending quote.'; continue
@@ -94,7 +101,14 @@ class Engine:
                         v=Decimal(q[field]);
                         if not v.is_finite() or v<=0: raise ValueError('Invalid numeric result')
                     quote=dict(product='Mastercard Enhanced network test' if provider=='mastercard' else 'Visa FX PUSH test',rate=q['rate_target_per_source'],received=q['target_amount'],rate_date=q['rate_date'],fee_note='Fees excluded; not issuer quote' if provider=='mastercard' else 'Fees unverified; not retail card quote',card_quote=False)
-                row.update(status='SANDBOX',quote=quote)
+                # Local display lifetime is independent of any validity asserted by the provider.
+                display_until = self.wall() + timedelta(seconds=TTL)
+                if provider in ('wise', 'visa'):
+                    midnight = datetime.combine(date.fromisoformat(today) + timedelta(days=1), wall_time.min, MYT)
+                    display_until = min(display_until, midnight)
+                if quote.get('expires_at'):
+                    display_until = min(display_until, datetime.fromisoformat(quote['expires_at']))
+                row.update(status='SANDBOX', quote=quote, display_until=display_until.isoformat())
             except ReviewError:
                 row.update(status='REVIEW',reason='Quote expiry or fee calculation requires review.')
             except FxBusinessError:
@@ -109,13 +123,19 @@ class Engine:
                 row.update(status='BLOCKED',error_code={'401':'AUTH','403':'ACCESS','429':'PROVIDER_LIMIT'}.get(code,'NETWORK'),reason=reason)
             except Exception:
                 row.update(status='ERROR',reason='Local configuration or response validation failed.')
+        now = self.wall()
+        for row in rows:
+            if row['status'] == 'SANDBOX' and datetime.fromisoformat(row['display_until']) <= now:
+                row.update(status='EXPIRED', reason='Preview expired; refresh to request another.')
+                del row['quote']
         result=dict(context=context,rows=rows,environment='sandbox',publishable=False,rankable=False,cached=False)
         # Cache only successful or permanently inapplicable batches. Failures stay visible.
         if all(r['status'] in ('SANDBOX','UNAVAILABLE','DISABLED') for r in rows):
-            ttl=TTL
-            for r in rows:
-                if r.get('quote',{}).get('expires_at'):
-                    ttl=min(ttl,(datetime.fromisoformat(r['quote']['expires_at'])-self.wall()).total_seconds())
+            ttl = min(
+                ((datetime.fromisoformat(row['display_until']) - now).total_seconds()
+                 for row in rows if row['status'] == 'SANDBOX'),
+                default=TTL,
+            )
             if ttl>0:
                 self.cache[key]=(self.clock()+ttl,deepcopy(result)); self.cache.move_to_end(key)
                 while len(self.cache)>MAX_CACHE: self.cache.popitem(last=False)

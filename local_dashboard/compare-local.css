@@ -4,6 +4,16 @@
 
 #autoEnabled{width:auto;min-width:0;margin:0 4px 0 0}#autoContent label{display:flex;align-items:center;gap:4px}
 
+#providerHistory{margin:16px 0}
+#providerHistory summary{cursor:pointer;font-weight:600}
+#providerHistory button,#providerHistory details{margin-top:10px}
+#providerHistory .history-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+#providerHistory .history-fields label{display:block}
+#providerHistory :is(select,input[type=number]){width:100%;margin-top:4px}
+#providerHistory .history-confirm input{width:auto;min-width:0}
+#providerHistoryRows{overflow-wrap:anywhere}
+@media(max-width:480px){#providerHistory .history-fields{grid-template-columns:minmax(0,1fr)}}
+
 /* B3.1 quote presentation */
 .auto-row{display:block;margin:12px 0;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .quote-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.quote-state{font-size:.75rem;color:var(--muted);border:1px solid var(--line);padding:4px 8px;border-radius:8px}.state-sandbox{color:var(--primary)}.quote-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.quote-metric{background:var(--soft);padding:10px;border-radius:8px;min-width:0}.quote-metric span{display:block;font-size:.75rem;color:var(--muted);margin-bottom:5px}.quote-metric strong{display:block;font-size:.95rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.quote-primary{grid-column:1/-1}.quote-primary strong{font-size:1.5rem;color:var(--fg)}.quote-controls label{display:block!important;font-size:.8rem;color:var(--muted)}.quote-controls select{display:block;width:100%;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:5px;color-scheme:light}body.dark .quote-controls select{color-scheme:dark}.auto-row details{margin-top:12px;font-size:.85rem}.auto-row summary{cursor:pointer;color:var(--fg)}.auto-row .muted{font-size:.8rem;line-height:1.5}@media(max-width:480px){.quote-metric{padding:8px}.quote-metric strong{font-size:.85rem}.quote-primary strong{font-size:1.25rem}}

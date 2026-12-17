@@ -32,6 +32,19 @@ class AutoTests(unittest.TestCase):
         self.runq();self.assertTrue(self.runq(amount='1000.00')['cached']);self.assertEqual(self.card.call_count,2);self.assertFalse(self.runq(refresh=True)['cached']);self.assertEqual(self.card.call_count,4)
     def test_cache_ttl(self):
         self.runq();self.tick=61;self.assertFalse(self.runq()['cached']);self.assertEqual(self.card.call_count,4)
+    def test_display_deadline_exists_for_cached_card_response(self):
+        first = self.runq()['rows'][2]['display_until']
+        self.tick += 15
+        self.now += timedelta(seconds=15)
+        self.assertEqual(self.runq()['rows'][2]['display_until'], first)
+        self.assertEqual(first, (NOW + timedelta(seconds=aq.TTL)).isoformat())
+    def test_current_visa_preview_cannot_be_served_after_malaysia_midnight(self):
+        self.now = datetime(2026, 12, 9, 15, 59, 50, tzinfo=timezone.utc)
+        visa = self.runq(mode='spending')['rows'][3]
+        self.assertEqual(datetime.fromisoformat(visa['display_until']), self.now + timedelta(seconds=10))
+        self.tick += 11
+        self.now += timedelta(seconds=11)
+        self.assertEqual(self.runq(mode='spending')['rows'][3]['status'], 'UNAVAILABLE')
     def test_wise_expiry_shortens_cache(self):
         q=deepcopy(Q);q['rate_expires_at']=(self.now+timedelta(seconds=5)).isoformat();self.wise.return_value=q;self.runq();self.tick=6;self.now+=timedelta(seconds=6);r=self.runq();self.assertFalse(r['cached']);self.assertEqual(r['rows'][1]['status'],'REVIEW')
     def test_provider_failure_isolated(self):

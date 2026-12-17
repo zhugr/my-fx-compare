@@ -18,12 +18,12 @@ class Provider:
     quote_type: str
 
 PROVIDERS = (
-    Provider('youtrip','YouTrip Malaysia',False,'Not connected','Not verified','Not verified','Not verified','unavailable'),
+    Provider('youtrip','YouTrip Malaysia',False,'Policy information only','Official issuer PDS; no live rate','No verified quote history','See dated policy on Auto Quotes','unavailable'),
     Provider('wise','Wise Malaysia',True,'Wise transfer preview','Wise Sandbox API','Current preview only','Option-specific transfer fees','transfer_preview'),
     Provider('mastercard','Mastercard',True,'Enhanced summary-rates','Mastercard Sandbox API','Explicit date; availability varies','Excludes all fees; issuer fees unverified','network_test'),
     Provider('visa','Visa',True,'FX V2 PUSH','Visa Sandbox API','No verified historical support or effective date','Fees unverified','push_test'),
-    Provider('tng','TNG Visa Card',False,'Not connected','Not verified','Not verified','Not verified','unavailable'),
-    Provider('gxbank','GXBank Debit Card',False,'Not connected','Not verified','Not verified','Not verified','unavailable'),
+    Provider('tng','TNG Visa Card',False,'Everyday Card / Travel Card','Official issuer PDS; no live rate','No verified quote history','See dated policy on Auto Quotes','unavailable'),
+    Provider('gxbank','GXBank Debit Card',False,'Policy information only','Official issuer PDS; no live rate','No verified quote history','See dated policy on Auto Quotes','unavailable'),
 )
 BY_ID = {p.id:p for p in PROVIDERS}
 CONNECTED = frozenset(p.id for p in PROVIDERS if p.connected)
@@ -78,5 +78,5 @@ class Gateway:
     def snapshot(self):
         self._prune()
         return dict(environment='sandbox',production_enabled=False,publishable=False,rankable=False,
-                    scope='dashboard_process_session',data_classes={'sandbox':'test only; never publish or rank','reference':'independent reference; not a provider quote','manual':'existing manual comparison rules only','estimated':'not implemented','production':'locked; authorization and separate implementation required'},budget=dict(limit=MAX_CALLS,window_seconds=WINDOW,reserved=len(self._calls),remaining=MAX_CALLS-len(self._calls)),
+                    scope='dashboard_process_session',data_classes={'sandbox':'test only; never publish or rank','reference':'independent reference; not a provider quote','manual':'existing manual comparison rules only','local_history':'user-recorded observations; local comparison only','estimated':'not implemented','production':'locked; authorization and separate implementation required'},budget=dict(limit=MAX_CALLS,window_seconds=WINDOW,reserved=len(self._calls),remaining=MAX_CALLS-len(self._calls)),
                     providers=[dict(asdict(p),enabled=self.enabled(p.id),publishable=False,rankable=False) for p in PROVIDERS])
