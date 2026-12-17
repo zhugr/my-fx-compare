@@ -2,9 +2,9 @@
 
 更新于 2026-12-17（马来西亚时间）。
 
-## 基线
+## V0.7 交接基线（历史记录）
 
-- 本地 `main`、`origin/main` 及远端 `refs/heads/main` 均指向 `47ff39d0de736fe42fe84c027b12f32c36be889c`。工作树已有 V0.7-A 的三处修改和三个未跟踪文件。
+- V0.7 交接时的基线为 `47ff39d0de736fe42fe84c027b12f32c36be889c`。当时工作树已有 V0.7-A 的三处修改和三个未跟踪文件。
 - 实际发现 129 项 Python 测试。初次执行为 126 通过、2 项 Windows HTTP 错误、1 项 symlink 权限跳过。两项错误都发生在 POST 拒绝路径，处理程序关闭连接时尚有请求体未读。修复后原 129 项测试中 128 项通过，1 项 symlink 跳过。
 - Pages artifact 包含 `index.html`、`app.js`、`style.css`、`favicon.svg`、`docs/data-sources.md` 和 `.nojekyll`。线上首页、JS、数据源说明的 HEAD 返回 200。本地服务端、诊断脚本及所抽查凭据路径返回 404。Git 未跟踪常用凭据文件。
 
@@ -42,16 +42,25 @@ Wise 提供无认证的转账预览文档，其公开说明将用途限定为预
 | V0.9.1 本地闭环 | 保留原功能和工作树交接内容。确认原两项 Windows HTTP 安全断言，进一步严格校验请求与历史来源，并修正 TNG/GX 账单币种。139 项测试中 138 通过，1 项因 Windows symlink 权限跳过。离线隔离浏览器和 Pages allowlist 均通过。 |
 | V0.9.2 Wise 可行性 | 文档核验和 App/API 同条件矩阵完成。待 Wise 指定接入模式并书面确认 MYR 渠道、并排展示、费用、配额、缓存和历史权利。经 owner 单独批准后进行有限 Production 验证。 |
 | V0.9.3 其他供应商 | 已记录 Mastercard Enhanced 客户地区限制及费用、Visa Enhanced 产品范围和各发卡方估算依赖。分别争取适用于马来西亚零售卡的网络许可及发行方确认。公开报价继续显示 `UNAVAILABLE`。 |
-| V0.9.4 部署设计 | 已确定 GitHub Pages 与独立 HTTPS API 的职责和低成本候选。Owner 批准平台、预算与凭据责任后，再授权实现和部署。 |
-| V1.0 首家上线 | 单一获准产品完成真实样本比对，生产预算、认证、缓存失效、安全回滚和验收门槛全部通过后上线。其他产品按实际证据逐项加入。 |
+| V0.9.4 部署设计 | 已确定 GitHub Pages 与独立 HTTPS API 的职责，并完成默认停用的后端基础。云项目、预算与部署仍须 owner 单独批准。 |
+| V1.0 Static Beta | 公开静态版本已发布。首个自动报价产品进入 V1.1 授权与验证阶段。 |
 
 详见 [V0.9.1 验收及生产可行性报告](v0.9-closure.md)。
 
-## V1.0 Beta 分阶段发布
+## V1.0 Static Beta 发布记录
 
-- **静态 Beta** 已有本地候选。保留独立参考、Manual Quotes、三语和明暗模式，明确标记自动报价暂不可用。六文件 Pages 构建通过，发布待批准。
-- **Wise 授权** 已备好 [英文草稿](wise-authorization-inquiry.md) 和六币种转账验证矩阵。等待 owner 批准发送，再根据答复审批真实验证。
-- **私有后端试点** 已备好 Uvicorn 容器、默认停用的报价接口、可选 Firestore 共享预算及健康检查。[部署和回滚步骤](cloud-run-beta.md)须在云资源和计费获批后执行。公开 Beta 无需依赖此服务。
-- **首个自动报价产品** 在生产许可证、数据范围、实测比对和回滚检查完成后单独上线。其他供应商独立推进。
+**STATIC BETA RELEASED · Production API LOCKED。** 2026 年 12 月 17 日发布，标签为 [`v1.0.0-beta.1`](https://github.com/zhugr/my-fx-compare/tree/v1.0.0-beta.1)，发布提交为 `d10d96bb34cb5282688c37a698f9d747631b9cbc`。[公开站点](https://zhugr.github.io/my-fx-compare/)
 
-详见 [V1.0 Beta 准备报告](v1.0-beta-preparation.md)。
+- **发布证据**。经 [PR #1](https://github.com/zhugr/my-fx-compare/pull/1) 审核合并。[审核 CI](https://github.com/zhugr/my-fx-compare/actions/runs/49950964907) 与 [main CI](https://github.com/zhugr/my-fx-compare/actions/runs/49951357348) 通过。Linux Python 测试 149 项全部通过，Windows 148 项通过，唯一跳过为已接受的 symlink 权限问题（WinError 1314）。Node smoke、JS 语法、Git diff、凭证扫描和六文件白名单检查通过。
+- **Pages 证据**。[手动发布运行](https://github.com/zhugr/my-fx-compare/actions/runs/49951727836) 的构建与部署均成功。线上六文件与发布产物逐字节一致，抽查的 9 个凭证、数据库与后端路径均返回 404。当前工作流只允许手动发布已验收的 `main` SHA，文档收尾无需再发布。
+- **公开静态功能**。Frankfurter 参考换算、刷卡参考模式、历史参考图、Manual Quotes、三语、明暗主题和移动布局已验收。六家供应商均标记自动报价不可用。
+- **本地 Sandbox**。5050 Dashboard 保留 Auto Quotes、发卡方费率披露、本地 SQLite 历史与 API Management。Sandbox 样本留在本地测试流程，与真实历史比较和公开产物隔离。
+- **停用的 Production 后端**。Uvicorn 容器提供健康检查、停用报价接口及可选 Firestore 共享预算。Linux CI 完成 Docker 构建，并在禁用外部网络的容器内验证启动、健康 200、报价停用 503、未获准来源 403 和停止。Windows 本机缺少 Docker。Firestore Emulator 1.23.0 使用 Java 25 在本机验证了两客户端共享额度、超限拒绝及撤销授权，仿真器已停止。Production 供应商调用为零，Cloud Run 保持未部署。
+
+## V1.1 与后续供应商接入
+
+1. **V1.1 首个获准产品**。优先评估 Wise 马来西亚个人转账预览。[英文询问草稿](wise-authorization-inquiry.md) 尚未发送。待 owner 批准发送并取得书面确认，包括端点和身份验证、MYR 渠道、费用和配额、公开展示与比较、缓存、历史保存及再分发范围。获准后再审批有限的同条件 App/API 验证，Wise Card 另行核实。
+2. **私有后端与上线门槛**。如需云试点，先审批项目、IAM、预算、计费及部署。首个产品须通过同条件样本对照、来源和有效期校验、共享额度、撤权及回滚验收，并取得 owner 的 Production 启用批准。[部署和回滚步骤](cloud-run-beta.md)
+3. **后续逐产品开放**。Mastercard 与 Visa 需确认马来西亚场景的生产访问、网络数据使用和派生展示权。YouTrip Malaysia、TNG Visa Everyday/Travel 和 GXBank 需验证各产品的实际换算、结算时点及费用，并取得相应的数据与比较许可。未达到门槛的产品继续显示不可用。公开历史存储须另行批准。
+
+[供应商数据来源与验证矩阵](v1.0-beta-preparation.md)
